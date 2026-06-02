@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF OpenDataLoader - Spring Boot</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Segoe UI', 'Apple SD Gothic Neo', sans-serif; }
+        .drag-over { border-color: #3b82f6 !important; background-color: #eff6ff !important; }
+        .result-box { max-height: 320px; overflow-y: auto; }
+        pre { white-space: pre-wrap; word-break: break-all; }
+        .badge-success { background: #d1fae5; color: #065f46; }
+        .badge-fail    { background: #fee2e2; color: #991b1b; }
+        .method-card:hover { transform: translateY(-2px); transition: transform .15s; }
+        .spinner { animation: spin 1s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen">
+
+<!-- ========== HEADER ========== -->
+<header class="bg-gradient-to-r from-blue-700 to-indigo-700 text-white py-8 shadow-lg">
+    <div class="max-w-5xl mx-auto px-6">
+        <h1 class="text-3xl font-bold mb-1">PDF OpenDataLoader</h1>
+        <p class="text-blue-200 text-sm">Spring AI (PagePdf / ParagraphPdf) &bull; Apache PDFBox &bull; Apache Tika &bull; Word(.docx) 변환</p>
+    </div>
+</header>
+
+<main class="max-w-5xl mx-auto px-6 py-8 space-y-8">
+
+<!-- ========== UPLOAD ========== -->
+<section class="bg-white rounded-2xl shadow p-8">
+    <h2 class="text-lg font-semibold text-gray-700 mb-5">📄 PDF 파일 업로드</h2>
+    <div id="dropzone"
+         class="border-2 border-dashed border-gray-300 rounded-xl p-14 text-center cursor-pointer transition-all hover:border-blue-400 hover:bg-blue-50"
+         onclick="document.getElementById('fileInput').click()"
+         ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+        <svg class="mx-auto w-14 h-14 text-gray-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+                  d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+        </svg>
+        <p class="text-gray-400 font-medium">클릭하거나 PDF 파일을 여기에 드래그하세요</p>
+    </div>
+    <input type="file" id="fileInput" accept=".pdf" class="hidden" onchange="onFileSelect(event)">
+
+    <div id="fileInfo" class="hidden mt-4 flex items-center gap-3 bg-blue-50 border border-blue-200 rounded-xl px-4 py-3">
+        <svg class="w-6 h-6 text-blue-500 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6zm-1 1.5L18.5 9H13V3.5zM6 20V4h5v7h7v9H6z"/>
+        </svg>
+        <span id="fileName" class="text-blue-700 font-semibold text-sm truncate"></span>
+        <span id="fileSize" class="text-blue-400 text-xs ml-1 shrink-0"></span>
+        <button onclick="clearFile()" class="ml-auto text-gray-400 hover:text-red-500 text-lg leading-none">&times;</button>
+    </div>
+</section>
+
+<!-- ========== METHOD CARDS ========== -->
+<section class="bg-white rounded-2xl shadow p-8">
+    <h2 class="text-lg font-semibold text-gray-700 mb-6">⚡ 추출 방법 선택</h2>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-7">
+        <!-- Spring AI Page -->
+        <div class="method-card border-2 border-green-200 bg-green-50 rounded-xl p-5 cursor-pointer hover:border-green-400"
+             onclick="extract('page')">
+            <div class="flex items-center gap-2 mb-2">
+                <span class="text-2xl">🤖</span>
+                <span class="font-bold text-green-700 text-sm">Spring AI</span>
+                <span class="ml-auto text-xs bg-green-200 text-green-700 px-2 py-0.5 rounded-full">Page</span>
+            </div>
+            <p class="text-xs text-green-600">PagePdfDocumentReader</p>
+            <p class="text-xs text-gray-500 mt-1">페이지 단위로 각 페이지를 Document 객체로 추출</p>
+        </div>
+
+        <!-- Spring AI Paragraph -->
+        <div class="method-card border-2 border-emerald-200 bg-emerald-50 rounded-xl p-5 cursor-pointer hover:border-emerald-400"
+             onclick="extract('paragraph')">
+            <div class="flex items-center gap-2 mb-2">
+                <span class="text-2xl">🤖</span>
+                <span class="font-bold text-emerald-700 text-sm">Spring AI</span>
+                <span class="ml-auto text-xs bg-emerald-200 text-emerald-700 px-2 py-0.5 rounded-full">Paragraph</span>
+            </div>
+            <p class="text-xs text-emerald-600">ParagraphPdfDocumentReader</p>
+            <p class="text-xs text-gray-500 mt-1">PDF TOC/북마크 기준 섹션별 분리</p>
+        </div>
+
+        <!-- PDFBox Full -->
+        <div class="method-card border-2 border-blue-200 bg-blue-50 rounded-xl p-5 cursor-pointer hover:border-blue-400"
+             onclick="extract('pdfbox/fulltext')">
+            <div class="flex items-center gap-2 mb-2">
+                <span class="text-2xl">📦</span>
+                <span class="font-bold text-blue-700 text-sm">PDFBox</span>
+                <span class="ml-auto text-xs bg-blue-200 text-blue-700 px-2 py-0.5 rounded-full">전체</span>
+            </div>
+            <p class="text-xs text-blue-600">PDFTextStripper (sortByPosition)</p>
+            <p class="text-xs text-gray-500 mt-1">전체 텍스트를 한번에, 메타데이터 포함</p>
+        </div>
+
+        <!-- PDFBox PerPage -->
+        <div class="method-card border-2 border-sky-200 bg-sky-50 rounded-xl p-5 cursor-pointer hover:border-sky-400"
+             onclick="extract('pdfbox/perpage')">
+            <div class="flex items-center gap-2 mb-2">
+                <span class="text-2xl">📦</span>
+                <span class="font-bold text-sky-700 text-sm">PDFBox</span>
+                <span class="ml-auto text-xs bg-sky-200 text-sky-700 px-2 py-0.5 rounded-full">페이지별</span>
+            </div>
+            <p class="text-xs text-sky-600">PDFTextStripper (페이지별 순차)</p>
+            <p class="text-xs text-gray-500 mt-1">페이지별 문자 수/줄 수 통계 포함</p>
+        </div>
+
+        <!-- Tika -->
+        <div class="method-card border-2 border-purple-200 bg-purple-50 rounded-xl p-5 cursor-pointer hover:border-purple-400"
+             onclick="extract('tika')">
+            <div class="flex items-center gap-2 mb-2">
+                <span class="text-2xl">🔍</span>
+                <span class="font-bold text-purple-700 text-sm">Tika</span>
+                <span class="ml-auto text-xs bg-purple-200 text-purple-700 px-2 py-0.5 rounded-full">AutoDetect</span>
+            </div>
+            <p class="text-xs text-purple-600">AutoDetectParser</p>
+            <p class="text-xs text-gray-500 mt-1">콘텐츠 + 풍부한 메타데이터 자동 감지</p>
+        </div>
+
+        <!-- All Methods -->
+        <div class="method-card border-2 border-orange-200 bg-orange-50 rounded-xl p-5 cursor-pointer hover:border-orange-400"
+             onclick="extractAll()">
+            <div class="flex items-center gap-2 mb-2">
+                <span class="text-2xl">🔥</span>
+                <span class="font-bold text-orange-700 text-sm">전체 실행</span>
+                <span class="ml-auto text-xs bg-orange-200 text-orange-700 px-2 py-0.5 rounded-full">5가지</span>
+            </div>
+            <p class="text-xs text-orange-600">5가지 방법 모두 실행</p>
+            <p class="text-xs text-gray-500 mt-1">모든 방법의 결과를 한 번에 비교</p>
+        </div>
+    </div>
+
+    <!-- Word Conversion -->
+    <div class="border-t border-gray-100 pt-6">
+        <h3 class="text-sm font-semibold text-gray-600 mb-4">📝 Word(.docx) 파일 변환</h3>
+        <div class="flex flex-wrap gap-3 items-center">
+            <select id="wordMethod" class="border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-600 bg-white focus:ring-2 focus:ring-blue-400 outline-none">
+                <option value="pdfbox_fulltext">PDFBox 전체 텍스트</option>
+                <option value="spring_ai_page">Spring AI 페이지별</option>
+                <option value="spring_ai_paragraph">Spring AI 문단별</option>
+                <option value="pdfbox_perpage">PDFBox 페이지별</option>
+                <option value="tika">Tika AutoDetect</option>
+            </select>
+            <button onclick="convertWord()"
+                    class="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-5 py-2 text-sm font-medium transition-colors">
+                Word 변환 다운로드
+            </button>
+            <button onclick="convertWordAll()"
+                    class="bg-red-500 hover:bg-red-600 text-white rounded-lg px-5 py-2 text-sm font-medium transition-colors">
+                모든 방법 통합 Word
+            </button>
+        </div>
+    </div>
+</section>
+
+<!-- ========== RESULTS ========== -->
+<section id="resultsSection" class="hidden space-y-5">
+    <div class="flex items-center justify-between">
+        <h2 class="text-lg font-semibold text-gray-700">📊 추출 결과</h2>
+        <button onclick="clearResults()" class="text-sm text-gray-400 hover:text-red-500">결과 싛기</button>
+    </div>
+    <div id="resultsContainer" class="space-y-5"></div>
+</section>
+
+</main>
+
+<!-- ========== LOADING OVERLAY ========== -->
+<div id="overlay" class="hidden fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+    <div class="bg-white rounded-2xl px-10 py-8 flex flex-col items-center shadow-2xl">
+        <svg class="spinner w-12 h-12 text-blue-500 mb-4" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+            <path class="opacity-75" fill="currentColor"
+                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/>
+        </svg>
+        <p id="loadingMsg" class="text-gray-600 font-medium">PDF 처리 중...</p>
+    </div>
+</div>
+
+<!-- ========== TOAST ========== -->
+<div id="toast" class="hidden fixed bottom-6 right-6 bg-green-500 text-white px-6 py-3 rounded-xl shadow-lg z-50 text-sm font-medium"></div>
+
+<script>
+let file = null;
+
+function onDragOver(e)  { e.preventDefault(); document.getElementById('dropzone').classList.add('drag-over'); }
+function onDragLeave(e) { document.getElementById('dropzone').classList.remove('drag-over'); }
+function onDrop(e) {
+    e.preventDefault();
+    document.getElementById('dropzone').classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f && f.type === 'application/pdf') setFile(f);
+    else toast('🚨 PDF 파일만 업로드 가능합니다.', 'red');
+}
+function onFileSelect(e) { if (e.target.files[0]) setFile(e.target.files[0]); }
+function setFile(f) {
+    file = f;
+    document.getElementById('fileName').textContent = f.name;
+    document.getElementById('fileSize').textContent = '(' + fmt(f.size) + ')';
+    document.getElementById('fileInfo').classList.remove('hidden');
+}
+function clearFile() {
+    file = null;
+    document.getElementById('fileInput').value = '';
+    document.getElementById('fileInfo').classList.add('hidden');
+    clearResults();
+}
+function clearResults() {
+    document.getElementById('resultsSection').classList.add('hidden');
+    document.getElementById('resultsContainer').innerHTML = '';
+}
+function fmt(b) {
+    if (b < 1024) return b + ' B';
+    if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
+    return (b/1048576).toFixed(1) + ' MB';
+}
+function showOverlay(msg) {
+    document.getElementById('loadingMsg').textContent = msg || '처리 중...';
+    document.getElementById('overlay').classList.remove('hidden');
+}
+function hideOverlay() { document.getElementById('overlay').classList.add('hidden'); }
+function toast(msg, color) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = `fixed bottom-6 right-6 text-white px-6 py-3 rounded-xl shadow-lg z-50 text-sm font-medium bg-${color || 'green'}-500`;
+    el.classList.remove('hidden');
+    setTimeout(() => el.classList.add('hidden'), 3000);
+}
+function guardFile() {
+    if (!file) { toast('📄 PDF 파일을 먼저 선택해주세요.', 'yellow'); return false; }
+    return true;
+}
+
+async function extract(method) {
+    if (!guardFile()) return;
+    showOverlay('PDF 추출 중 (' + method + ')...');
+    const fd = new FormData(); fd.append('file', file);
+    try {
+        const res = await fetch('/api/pdf/extract/' + method, { method: 'POST', body: fd });
+        showResults([await res.json()]);
+    } catch(e) { toast('❌ 오류: ' + e.message, 'red'); }
+    finally { hideOverlay(); }
+}
+
+async function extractAll() {
+    if (!guardFile()) return;
+    showOverlay('모든 방법으로 추출 중... (시간이 걸릴 수 있습니다)');
+    const fd = new FormData(); fd.append('file', file);
+    try {
+        const res = await fetch('/api/pdf/extract/all', { method: 'POST', body: fd });
+        showResults(await res.json());
+    } catch(e) { toast('❌ 오류: ' + e.message, 'red'); }
+    finally { hideOverlay(); }
+}
+
+async function convertWord() {
+    if (!guardFile()) return;
+    const method = document.getElementById('wordMethod').value;
+    showOverlay('Word 파일 생성 중...');
+    const fd = new FormData(); fd.append('file', file); fd.append('method', method);
+    try {
+        const res = await fetch('/api/pdf/convert/word', { method: 'POST', body: fd });
+        if (res.ok) { download(await res.blob(), res); toast('✅ Word 파일이 다운로드되었습니다!'); }
+    } catch(e) { toast('❌ 오류: ' + e.message, 'red'); }
+    finally { hideOverlay(); }
+}
+
+async function convertWordAll() {
+    if (!guardFile()) return;
+    showOverlay('모든 방법 통합 Word 생성 중...');
+    const fd = new FormData(); fd.append('file', file);
+    try {
+        const res = await fetch('/api/pdf/convert/word/all', { method: 'POST', body: fd });
+        if (res.ok) { download(await res.blob(), res); toast('✅ 통합 Word 파일이 다운로드되었습니다!'); }
+    } catch(e) { toast('❌ 오류: ' + e.message, 'red'); }
+    finally { hideOverlay(); }
+}
+
+function download(blob, res) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const cd = res.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename\*=UTF-8''(.+)/);
+    a.download = m ? decodeURIComponent(m[1]) : 'output.docx';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+}
+
+function showResults(results) {
+    const section = document.getElementById('resultsSection');
+    const container = document.getElementById('resultsContainer');
+    container.innerHTML = '';
+    results.forEach(r => container.appendChild(buildCard(r)));
+    section.classList.remove('hidden');
+    section.scrollIntoView({ behavior: 'smooth' });
+}
+
+function buildCard(r) {
+    const colorMap = {
+        'Spring AI': ['green', 'bg-green-100 text-green-700'],
+        'Apache PDFBox': ['blue', 'bg-blue-100 text-blue-700'],
+        'Apache Tika': ['purple', 'bg-purple-100 text-purple-700'],
+    };
+    let color = 'gray', badgeClass = 'bg-gray-100 text-gray-600';
+    for (const [k, v] of Object.entries(colorMap)) {
+        if (r.method && r.method.includes(k)) { color = v[0]; badgeClass = v[1]; break; }
+    }
+
+    const statusBadge = r.success
+        ? '<span class="badge-success text-xs px-2 py-1 rounded-full font-medium">✔ 성공</span>'
+        : '<span class="badge-fail text-xs px-2 py-1 rounded-full font-medium">✘ 실패</span>';
+
+    let body = '';
+    if (!r.success) {
+        body = `<div class="bg-red-50 border border-red-200 rounded-lg p-4 text-red-600 text-sm mt-4">⚠️ ${esc(r.errorMessage)}</div>`;
+    } else {
+        const chars = r.fullText ? r.fullText.length : 0;
+        body += `<div class="grid grid-cols-3 gap-3 mt-4 mb-4">
+            <div class="bg-slate-50 rounded-lg p-3 text-center">
+                <div class="text-2xl font-bold text-${color}-600">${r.totalPages || 0}</div>
+                <div class="text-xs text-gray-400">전체 페이지</div>
+            </div>
+            <div class="bg-slate-50 rounded-lg p-3 text-center">
+                <div class="text-xl font-bold text-${color}-600">${r.extractionTimeMs}ms</div>
+                <div class="text-xs text-gray-400">소요 시간</div>
+            </div>
+            <div class="bg-slate-50 rounded-lg p-3 text-center">
+                <div class="text-xl font-bold text-${color}-600">${chars.toLocaleString()}</div>
+                <div class="text-xs text-gray-400">추출 문자</div>
+            </div>
+        </div>`;
+
+        if (r.metadata && Object.keys(r.metadata).length > 0) {
+            const entries = Object.entries(r.metadata).slice(0, 10);
+            body += `<div class="mb-4">
+                <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">메타데이터</h4>
+                <div class="bg-slate-50 rounded-lg p-3 grid grid-cols-2 gap-1">
+                    ${entries.map(([k,v]) => `<div class="text-xs"><span class="font-medium text-gray-600">${esc(k)}:</span> <span class="text-gray-400">${esc(v||'N/A')}</span></div>`).join('')}
+                </div>
+            </div>`;
+        }
+
+        if (r.fullText) {
+            const preview = r.fullText.length > 1500 ? r.fullText.substring(0, 1500) + '\n... (이하 생략)' : r.fullText;
+            body += `<div>
+                <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">텍스트 미리보기</h4>
+                <div class="result-box bg-slate-50 border border-slate-200 rounded-lg p-4">
+                    <pre class="text-xs text-gray-600 leading-relaxed">${esc(preview)}</pre>
+                </div>
+            </div>`;
+        }
+    }
+
+    const div = document.createElement('div');
+    div.className = 'bg-white rounded-2xl shadow p-6';
+    div.innerHTML = `
+        <div class="flex items-start justify-between">
+            <div>
+                <span class="text-xs font-medium ${badgeClass} px-2 py-0.5 rounded-full mr-2">${r.method ? r.method.split(' ')[0] : ''}</span>
+                <h3 class="inline text-base font-semibold text-gray-800">${esc(r.method || '')}</h3>
+                ${r.description ? `<p class="text-xs text-gray-400 mt-1">${esc(r.description)}</p>` : ''}
+            </div>
+            ${statusBadge}
+        </div>
+        ${body}`;
+    return div;
+}
+
+function esc(t) {
+    if (!t) return '';
+    const d = document.createElement('div');
+    d.appendChild(document.createTextNode(String(t)));
+    return d.innerHTML;
+}
+</script>
+</body>
+</html>
